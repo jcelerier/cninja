@@ -33,17 +33,14 @@ jobs:
           }
         - {
             name: "macOS",
-            os: macos-13,
+            os: xcode-27,
             cxx: "clang++",
             cxxflags: "",
+            release_cmake_flags: "-DCMAKE_OSX_ARCHITECTURES=x86_64",
             release_flags: "era=11.0 static lto=full small"
           }
     steps:
-    - uses: actions/checkout@v3
-
-    - name: Get latest release version number
-      id: get_version
-      uses: battila7/get-version-action@v2
+    - uses: actions/checkout@v6
 
     - name: Install dependencies
       if: matrix.config.name != 'Tarball'
@@ -64,8 +61,6 @@ jobs:
           echo "$PWD" >> $GITHUB_PATH
           echo "$PWD/llvm-mingw/bin" >> $GITHUB_PATH
           echo "$PWD/llvm-mingw/lib" >> $GITHUB_PATH
-        else
-          brew install ninja
         fi
 
         # Install boost
@@ -109,10 +104,11 @@ jobs:
 
     - name: Deploy binaries
       if: matrix.config.name != 'Tarball'
+      env:
+        CNINJA_FLAGS: ${{ matrix.config.release_flags }}
+        RELEASE_CMAKE_FLAGS: ${{ matrix.config.release_cmake_flags }}
       run: |
         export ROOT_PATH=$PWD
-
-        export CNINJA_FLAGS=${{ matrix.config.release_flags }}
 
         # Of course Windows requires DLLs to be copied...
         if [ "$RUNNER_OS" == "Windows" ]; then
@@ -126,14 +122,18 @@ jobs:
           -B build-final \
           $CNINJA_FLAGS \
           -- \
+          $RELEASE_CMAKE_FLAGS \
           -DBOOST_ROOT="$PWD/boost" \
           -DBoost_INCLUDE_DIR="$PWD/boost"
 
         cmake --build build-final --target install
 
         cd build-final/install/bin
+        if [ "$RUNNER_OS" = macOS ]; then
+          lipo -verify_arch x86_64 cninja
+        fi
 
-        export VERSION=$(echo ${{ steps.get_version.outputs.version }} | sed 's/refs\/heads\///')
+        VERSION=${GITHUB_REF_NAME//\//-}
 
         if [ "$RUNNER_OS" == "Windows" ]; then
           cmake -E tar cf "cninja-$VERSION-$RUNNER_OS.zip" --format=zip cninja.exe
@@ -152,14 +152,16 @@ jobs:
           find . -name .git -exec rm -rf {} \; || true
           find . -name .git -exec rm -rf {} \; || true
 
-          export VERSION=$(echo ${{ steps.get_version.outputs.version }} | sed 's/refs\/heads\///')
+          VERSION=${GITHUB_REF_NAME//\//-}
 
-          tar caf cninja-$VERSION-src.tar.gz \
+          tar caf "cninja-$VERSION-src.tar.gz" \
             3rdparty cmake src tests configs \
             CMakeLists.txt LICENSE.md README.md
 
-          echo "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --import -
-          gpg -ab cninja-$VERSION-src.tar.gz
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            echo "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --import -
+            gpg -ab "cninja-$VERSION-src.tar.gz"
+          fi
         fi
       shell: bash
 
