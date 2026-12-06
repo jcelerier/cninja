@@ -2,6 +2,32 @@
 #include <cn/generate.hpp>
 #include <cn/options.hpp>
 
+#include <cstdlib>
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#endif
+
+namespace
+{
+// Run a command and return its exit code: on POSIX, system() returns a wait
+// status, which returned as-is from main would be truncated (e.g. 256 -> 0).
+int run_command(const std::string& cmd)
+{
+  const int ret = std::system(cmd.c_str());
+#if !defined(_WIN32)
+  if (ret == -1)
+    return 1;
+  if (WIFEXITED(ret))
+    return WEXITSTATUS(ret);
+  if (WIFSIGNALED(ret))
+    return 128 + WTERMSIG(ret);
+  return 1;
+#else
+  return ret;
+#endif
+}
+}
+
 int main(int argc, char** argv)
 try
 {
@@ -43,7 +69,7 @@ try
 
       const auto cmd = generate_cmake_call(options);
       fmt::print("Configuring: \n$ {}\n", cmd);
-      if (int ret = system(cmd.c_str()); ret != 0)
+      if (int ret = run_command(cmd); ret != 0)
       {
         return ret;
       }
@@ -51,7 +77,7 @@ try
   }
 
   // Run the build
-  return system("cmake --build .");
+  return run_command("cmake --build .");
 }
 catch (const std::exception& e)
 {

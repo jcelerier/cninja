@@ -115,10 +115,13 @@ include(cmake/setup-tests.cmake)
 if(TARGET Catch2::Catch2)
   add_executable(graph_test tests/unit/graph.cpp)
   target_link_libraries(graph_test PRIVATE cn Catch2::Catch2WithMain)
+  add_executable(generate_test tests/unit/generate.cpp)
+  target_link_libraries(generate_test PRIVATE cn Catch2::Catch2WithMain)
 
   include(CTest)
   include(Catch)
   catch_discover_tests(graph_test)
+  catch_discover_tests(generate_test)
 endif()
 
 # Packaging
